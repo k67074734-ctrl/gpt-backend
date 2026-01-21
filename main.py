@@ -6,6 +6,7 @@ import os
 
 app = FastAPI()
 
+# CORS — REQUIRED for Netlify
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -13,15 +14,22 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
+client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
 
 class ChatRequest(BaseModel):
     message: str
 
 @app.post("/chat")
 def chat(req: ChatRequest):
-    r = client.chat.completions.create(
+    response = client.chat.completions.create(
         model="gpt-4o-mini",
         messages=[{"role": "user", "content": req.message}]
     )
-    return {"reply": r.choices[0].message.content}
+
+    return {
+        "reply": response.choices[0].message.content
+    }
+
+@app.get("/")
+def root():
+    return {"status": "ok"}
