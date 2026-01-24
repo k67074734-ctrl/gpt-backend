@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
@@ -8,7 +8,9 @@ import asyncio
 
 app = FastAPI()
 
-# CORS — allow all origins for frontend access
+# =========================
+# CORS CONFIG
+# =========================
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -16,88 +18,93 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Initialize OpenAI client
-client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+# =========================
+# OPENROUTER CLIENT
+# =========================
+client = OpenAI(
+    api_key=os.getenv("OPENROUTER_API_KEY"),
+    base_url="https://openrouter.ai/api/v1",
+)
 
+# =========================
+# REQUEST MODEL
+# =========================
 class ChatRequest(BaseModel):
     message: str
 
+# =========================
+# STREAMING GENERATOR
+# =========================
 async def stream_response(request: ChatRequest):
-    """
-    Generator that streams OpenAI tokens as Server-Sent Events (SSE).
-    Each token is sent immediately with proper formatting.
-    """
     try:
-        # Create streaming completion from OpenAI
         stream = client.chat.completions.create(
-            model="gpt-4o-mini",
+            model="nvidia/nemotron-nano-12b-v2-vl:free",
             messages=[
                 {
                     "role": "user",
                     "content": request.message
                 }
             ],
-            stream=True,               # Enable streaming mode
-            temperature=0.7,           # Balance between creativity and coherence
-            max_tokens=4096,           # Maximum response length
-            top_p=0.95,               # Nucleus sampling for diversity
+            stream=True,
+            temperature=0.6,
+            max_tokens=2048,
+            top_p=0.9,
+            extra_headers={
+                "HTTP-Referer": "https://modhex-gpt.netlify.app/",  # required by OpenRouter
+                "X-Title": "KrushnGPT",
+            },
         )
 
-        # Stream each token as it arrives
         for chunk in stream:
-            # Check if chunk contains content
-            if chunk.choices[0].delta.content is not None:
+            if (
+                chunk.choices
+                and chunk.choices[0].delta
+                and chunk.choices[0].delta.content
+            ):
                 token = chunk.choices[0].delta.content
-                
-                # Send token in SSE format
                 yield f"data: {token}\n\n"
-            
-            # Allow other requests to process
+
             await asyncio.sleep(0)
 
-        # Signal end of stream
         yield "data: [DONE]\n\n"
 
     except Exception as e:
-        # Send error message in SSE format
-        error_msg = str(e)
-        yield f"data: Error: {error_msg}\n\n"
+        yield f"data: Error: {str(e)}\n\n"
         yield "data: [DONE]\n\n"
 
+# =========================
+# CHAT ENDPOINT
+# =========================
 @app.post("/chat")
 async def chat(request: ChatRequest):
-    """
-    POST endpoint for chat requests.
-    Returns a streaming response with SSE format.
-    """
-    # Validate message is not empty
     if not request.message or not request.message.strip():
         return StreamingResponse(
-            (f"data: Error: Message cannot be empty\n\ndata: [DONE]\n\n" for _ in range(1)),
-            media_type="text/event-stream"
+            iter(["data: Error: Message cannot be empty\n\n", "data: [DONE]\n\n"]),
+            media_type="text/event-stream",
         )
-    
-    # Return streaming response
+
     return StreamingResponse(
         stream_response(request),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",  # Disable proxy buffering
-        }
+            "X-Accel-Buffering": "no",
+        },
     )
 
+# =========================
+# HEALTH CHECKS
+# =========================
 @app.get("/")
 def root():
-    """Health check endpoint"""
-    return {"status": "ok", "message": "KrushnGPT Backend is running"}
+    return {"status": "ok", "message": "KrushnGPT Backend (OpenRouter) is running"}
 
 @app.get("/health")
 def health():
-    """Extended health check endpoint"""
     return {
         "status": "healthy",
         "service": "KrushnGPT Backend",
-        "version": "1.0"
+        "model": "nvidia/nemotron-nano-12b-v2-vl:free",
+        "provider": "OpenRouter",
     }
