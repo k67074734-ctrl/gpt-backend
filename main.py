@@ -38,7 +38,7 @@ class ChatRequest(BaseModel):
 async def stream_response(request: ChatRequest):
     try:
         stream = client.chat.completions.create(
-            model="nvidia/nemotron-nano-12b-v2-vl:free",
+            model="xiaomi/mimo-v2-flash:free",
             messages=[
                 {
                     "role": "user",
@@ -108,3 +108,4 @@ def health():
         "model": "nvidia/nemotron-nano-12b-v2-vl:free",
         "provider": "OpenRouter",
     }
+
